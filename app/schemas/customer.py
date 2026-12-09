@@ -1,0 +1,81 @@
+
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from typing import Optional, Literal
+from uuid import UUID
+from datetime import datetime
+from app.models.customer import CustomerStatus, CustomerSource
+from pydantic import field_validator # space validator
+
+CustomerStatus = Literal[
+    "ACTIVE",
+    "INACTIVE",
+    "PROSPECT",
+    "BLOCKED"
+]
+
+CustomerSource = Literal[
+    "WEBSITE",
+    "REFERRAL",
+    "LINKEDIN",
+    "ADVERTISEMENT",
+    "OTHER"
+]
+
+
+# 1. Create Customer Schema
+class CustomerCreate(BaseModel):
+
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    phone: str = Field(min_length=1, max_length=30)
+
+    company_name: Optional[str] = None
+    job_title: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None
+    address: Optional[str] = None
+
+    status: CustomerStatus = "ACTIVE"
+    source: Optional[CustomerSource] = None
+    @field_validator("first_name", "last_name", "phone")
+    @classmethod
+    def validate_not_empty(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Field cannot be empty or whitespace only")
+        return value
+
+
+# 2. Update Customer Schema
+class CustomerUpdate(CustomerCreate):
+    pass
+
+
+# 3. Customer Response Schema
+class CustomerResponse(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: str
+
+    company_name: Optional[str] = None
+    job_title: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None
+    address: Optional[str] = None
+
+    status: CustomerStatus
+    source: Optional[CustomerSource] = None
+
+    created_at: datetime
+    updated_at: datetime
+# post api
+
+

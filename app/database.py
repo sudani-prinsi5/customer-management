@@ -1,10 +1,14 @@
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import (
+    sessionmaker,
+    Session,
+    DeclarativeBase
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-# Read configuration from .env
+# Read environment configuration
 class Settings(BaseSettings):
     DATABASE_URL: str
     APP_ENV: str = "development"
@@ -23,6 +27,11 @@ engine = create_engine(
     settings.DATABASE_URL,
     pool_pre_ping=True
 )
+
+
+# Create SQLAlchemy Base
+class Base(DeclarativeBase):
+    pass
 
 
 # Create database session factory
