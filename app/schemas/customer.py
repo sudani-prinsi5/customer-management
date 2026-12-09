@@ -76,6 +76,6 @@ class CustomerResponse(BaseModel):
 
     created_at: datetime
     updated_at: datetime
-# post api
+
 
 
