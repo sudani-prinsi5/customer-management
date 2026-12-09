@@ -3,4 +3,12 @@
 .env
 __pycache__/
 *.py[cod]
+
+# Testing
 .pytest_cache/
+*.pyc
+venv/
+
+# IDE
+.vscode/
+
