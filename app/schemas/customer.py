@@ -1,11 +1,9 @@
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from typing import Optional, Literal
 from uuid import UUID
 from datetime import datetime
-from app.models.customer import CustomerStatus, CustomerSource
-from pydantic import field_validator # space validator
-
+#from app.models.customer import CustomerStatus, CustomerSource
 CustomerStatus = Literal[
     "ACTIVE",
     "INACTIVE",
@@ -27,7 +25,7 @@ class CustomerCreate(BaseModel):
 
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
-    email: EmailStr
+    email: EmailStr = Field(max_length=255)
     phone: str = Field(min_length=1, max_length=30)
 
     company_name: Optional[str] = None
@@ -39,6 +37,12 @@ class CustomerCreate(BaseModel):
 
     status: CustomerStatus = "ACTIVE"
     source: Optional[CustomerSource] = None
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        return str(value).strip().lower()
+
     @field_validator("first_name", "last_name", "phone")
     @classmethod
     def validate_not_empty(cls, value):
