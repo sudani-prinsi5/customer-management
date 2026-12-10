@@ -82,4 +82,18 @@ class CustomerResponse(BaseModel):
     updated_at: datetime
 
 
+# 4. Pagination Metadata Schema
+class PaginationMeta(BaseModel):
+    page: int
+    limit: int
+    total_records: int
+    total_pages: int
+
+
+# 5. Customer List Response Schema
+class CustomerListResponse(BaseModel):
+    success: bool = True
+    data: list[CustomerResponse]
+    pagination: PaginationMeta
+
 

@@ -1,14 +1,23 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_
+from typing import Literal
 
 from app.database import get_db
-from app.models.customer import Customer
-from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse
+from app.models.customer import Customer, CustomerSource, CustomerStatus
+from app.schemas.customer import (
+    CustomerCreate,
+    CustomerUpdate,
+    CustomerResponse,
+    CustomerListResponse
+)
 
 
 from uuid import UUID #get id use
+#pagination
+from math import ceil
 
 router = APIRouter(
     prefix="/api/v1/customers",
@@ -59,12 +68,109 @@ def create_customer(
             detail="A customer with this email already exists."
         )
 
-#GET API- ALL Customers
+# GET - All Customers with pagination, search, filters, and sorting
 
-@router.get("", response_model=list[CustomerResponse], status_code=status.HTTP_200_OK)
-def get_all_customers(db: Session = Depends(get_db)):
-    customers = db.query(Customer).all()
-    return customers
+@router.get(
+    "",
+    response_model=CustomerListResponse,
+    status_code=status.HTTP_200_OK
+)
+def get_all_customers(
+    page: int = 1,
+    limit: int = 10,
+    keyword: str | None = None,
+    status_filter: CustomerStatus | None = Query(None, alias="status"),
+    city: str | None = None,
+    state: str | None = None,
+    country: str | None = None,
+    source_filter: CustomerSource | None = Query(None, alias="source"),
+    company: str | None = None,
+    sort_by: Literal[
+        "first_name",
+        "last_name",
+        "created_at",
+        "updated_at"
+    ] = "created_at",
+    order: Literal["asc", "desc"] = "asc",
+    db: Session = Depends(get_db)
+):
+    if page < 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Page must be greater than or equal to 1"
+        )
+
+    if limit < 1 or limit > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Limit must be between 1 and 100"
+        )
+
+    if keyword is not None:
+        keyword = keyword.strip()
+        if not keyword:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Search keyword cannot be empty"
+            )
+
+    query = db.query(Customer)
+
+    if keyword is not None:
+        search_pattern = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                Customer.first_name.ilike(search_pattern),
+                Customer.last_name.ilike(search_pattern),
+                Customer.email.ilike(search_pattern),
+                Customer.phone.ilike(search_pattern),
+                Customer.company_name.ilike(search_pattern)
+            )
+        )
+
+    if status_filter is not None:
+        query = query.filter(Customer.status == status_filter)
+    if city is not None:
+        query = query.filter(Customer.city == city)
+    if state is not None:
+        query = query.filter(Customer.state == state)
+    if country is not None:
+        query = query.filter(Customer.country == country)
+    if source_filter is not None:
+        query = query.filter(Customer.source == source_filter)
+    if company is not None:
+        query = query.filter(Customer.company_name == company)
+
+    total_records = query.count()
+    sort_columns = {
+        "first_name": Customer.first_name,
+        "last_name": Customer.last_name,
+        "created_at": Customer.created_at,
+        "updated_at": Customer.updated_at
+    }
+    sort_column = sort_columns[sort_by]
+    sort_expression = (
+        sort_column.asc() if order == "asc" else sort_column.desc()
+    )
+    customers = (
+        query.order_by(sort_expression)
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "success": True,
+        "data": customers,
+        "pagination": {
+            "page": page,
+            "limit": limit,
+            "total_records": total_records,
+            "total_pages": ceil(total_records / limit)
+        }
+    }
+
+
 #GET by ID
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
@@ -97,7 +203,7 @@ def update_customer(
             detail="Customer not found"
         )
 
-    update_data = customer_data.model_dump()
+    update_data = customer_data.model_dump() #convert model into a plain Python dict
     update_data["email"] = str(customer_data.email).lower()
 
     for key, value in update_data.items():

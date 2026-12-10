@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.database import Base, engine
-from app.models.customer import Customer
+from app.models import Customer, User
 from app.database import get_db
 #Connect router with main.py
 from app.routers.customer import router as customer_router

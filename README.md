@@ -24,11 +24,23 @@ A RESTful Customer Management API built using FastAPI, Python, PostgreSQL, and S
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | /customers/ | Create customer |
-| GET | /customers/ | Get all customers |
-| GET | /customers/{customer_id} | Get customer by ID |
-| PUT | /customers/{customer_id} | Update customer |
-| DELETE | /customers/{customer_id} | Delete customer |
+| POST | /api/v1/customers | Create customer |
+| GET | /api/v1/customers | Get customers with pagination, search, filters, and sorting |
+| GET | /api/v1/customers/{customer_id} | Get customer by ID |
+| PUT | /api/v1/customers/{customer_id} | Update customer |
+| DELETE | /api/v1/customers/{customer_id} | Delete customer |
+
+### Get All Customers
+
+Use the single `GET /api/v1/customers` endpoint for pagination, search, filters, and sorting:
+
+```text
+/api/v1/customers?page=1&limit=10&keyword=rahul&status=ACTIVE&city=Ahmedabad&source=WEBSITE&sort_by=created_at&order=desc
+```
+
+Pagination defaults to `page=1` and `limit=10`; the limit cannot exceed 100. Search matches first name, last name, email, phone, or company name, ignoring case. A blank search keyword is rejected. Status, city, state, country, source, and company filters are combined with AND. Sorting supports `first_name`, `last_name`, `created_at`, and `updated_at`; defaults are `sort_by=created_at` and `order=asc`. Only `asc` and `desc` are accepted.
+
+The response contains `success`, `data`, and pagination metadata: `page`, `limit`, `total_records`, and `total_pages`.
 
 ## Run the Project
 
