@@ -986,3 +986,19 @@ def test_restore_nonexistent_deleted_customer(client, db_session):
     )
 
     assert response.status_code == 404
+
+
+def test_customer_search_endpoint(client, db_session):
+    token = get_admin_token(
+        client, db_session, "searchendpointadmin@example.com"
+    )
+    create_test_customers(db_session)
+
+    response = client.get(
+        "/api/v1/customers/search?keyword=RAHUL",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["pagination"]["total_records"] == 1
+    assert response.json()["data"][0]["first_name"] == "Rahul"

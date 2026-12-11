@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import jwt
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pwdlib import PasswordHash
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +12,7 @@ password_hash = PasswordHash.recommended()
 
 class SecuritySettings(BaseSettings):
     secret_key: SecretStr | None = None
+    access_token_expire_minutes: int = Field(default=30, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -27,7 +28,7 @@ if security_settings.secret_key is None:
 SECRET_KEY = security_settings.secret_key.get_secret_value()
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+ACCESS_TOKEN_EXPIRE_MINUTES = security_settings.access_token_expire_minutes
 
 
 def hash_password(password: str) -> str:

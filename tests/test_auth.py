@@ -132,9 +132,8 @@ def test_public_registration_cannot_create_admin(client):
         }
     )
 
-    print("STATUS:", response.status_code)
-    print("RESPONSE:", response.json())
-#This is a first draft. It directly accesses your application database dependency, so we may need to adjust it to use the test database correctly
+    assert response.status_code == 201
+    assert response.json()["role"] == "EMPLOYEE"
 
 
 def test_viewer_cannot_create_customer(client, db_session):
@@ -385,6 +384,88 @@ def test_employee_cannot_update_other_employee_customer(client, db_session):
     )
 
     assert response.status_code == 403
+
+
+def test_employee_customer_access_is_limited_to_assigned_records(client, db_session):
+    from app.models.customer import Customer
+    from app.models.user import User
+
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Scoped Employee",
+            "email": "scoped.employee@example.com",
+            "password": "TestPassword123",
+        },
+    )
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Other Employee",
+            "email": "other.employee@example.com",
+            "password": "TestPassword123",
+        },
+    )
+
+    employee = db_session.query(User).filter(
+        User.email == "scoped.employee@example.com"
+    ).first()
+    other_employee = db_session.query(User).filter(
+        User.email == "other.employee@example.com"
+    ).first()
+    other_customer = Customer(
+        first_name="Private",
+        last_name="Record",
+        email="private.record@example.com",
+        phone="9876543210",
+        status="ACTIVE",
+        assigned_to_id=other_employee.id,
+    )
+    db_session.add(other_customer)
+    db_session.commit()
+    db_session.refresh(other_customer)
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "scoped.employee@example.com",
+            "password": "TestPassword123",
+        },
+    )
+    token = login_response.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post(
+        "/api/v1/customers",
+        headers=headers,
+        json={
+            "first_name": "Assigned",
+            "last_name": "Record",
+            "email": "assigned.record@example.com",
+            "phone": "9876543211",
+        },
+    )
+    assert create_response.status_code == 201
+
+    assigned_customer = db_session.query(Customer).filter(
+        Customer.email == "assigned.record@example.com"
+    ).first()
+    assert assigned_customer.assigned_to_id == employee.id
+
+    list_response = client.get("/api/v1/customers", headers=headers)
+    assert list_response.status_code == 200
+    assert list_response.json()["pagination"]["total_records"] == 1
+
+    own_record = client.get(
+        f"/api/v1/customers/{assigned_customer.id}",
+        headers=headers,
+    )
+    other_record = client.get(
+        f"/api/v1/customers/{other_customer.id}",
+        headers=headers,
+    )
+    assert own_record.status_code == 200
+    assert other_record.status_code == 404
 
 def test_admin_can_view_all_users(client, db_session):
     from app.models.user import User, UserRole

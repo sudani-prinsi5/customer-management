@@ -3,15 +3,11 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from app.database import Base, engine
-from app.models import Customer, User
 from app.database import get_db
 #Connect router with main.py
 from app.routers.customer import router as customer_router
 from app.routers.auth import router as auth_router
 from app.routers.users import router as users_router
-
-Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="Customer Management API",

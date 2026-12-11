@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
 from typing import Literal
-
+from datetime import datetime, timezone
 from app.database import get_db
 from app.models.customer import Customer, CustomerSource, CustomerStatus 
 from app.schemas.customer import (
@@ -27,12 +27,16 @@ from app.permissions import (
     require_customer_restore,
 )
 from app.models.user import UserRole
-from datetime import datetime, timezone
-
 router = APIRouter(
     prefix="/api/v1/customers",
     tags=["Customers"]
 )
+
+
+def _scope_customers_to_user(query, current_user):
+    if current_user.role == UserRole.EMPLOYEE:
+        query = query.filter(Customer.assigned_to_id == current_user.id)
+    return query
 
 
 # POST - Create Customer
@@ -57,6 +61,9 @@ def create_customer(
     ).lower()
 
     # Create customer object
+    if current_user.role == UserRole.EMPLOYEE:
+        customer_dict["assigned_to_id"] = current_user.id
+
     new_customer = Customer(**customer_dict)
 
     try:
@@ -84,6 +91,11 @@ def create_customer(
 
 @router.get(
     "",
+    response_model=CustomerListResponse,
+    status_code=status.HTTP_200_OK
+)
+@router.get(
+    "/search",
     response_model=CustomerListResponse,
     status_code=status.HTTP_200_OK
 )
@@ -128,8 +140,8 @@ def get_all_customers(
                 detail="Search keyword cannot be empty"
             )
 
-    query = db.query(Customer)
-    query = query.filter(Customer.is_deleted == False)
+    query = db.query(Customer).filter(Customer.is_deleted.is_(False))
+    query = _scope_customers_to_user(query, current_user)
     if keyword is not None:
         search_pattern = f"%{keyword}%"
         query = query.filter(
@@ -189,14 +201,17 @@ def get_all_customers(
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
 def get_customer_by_id(customer_id: UUID, current_user=Depends(require_customer_view),db: Session = Depends(get_db)):
-    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.is_deleted == False).first()
+    query = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted.is_(False)
+    )
+    customer = _scope_customers_to_user(query, current_user).first()
 
     if customer is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Customer not found"
         )
-
     return customer
 
 #PUT update customer
@@ -209,7 +224,8 @@ def update_customer(
     db: Session = Depends(get_db)
 ):
     customer = db.query(Customer).filter(
-        Customer.id == customer_id
+        Customer.id == customer_id,
+        Customer.is_deleted.is_(False)
     ).first()
 
     if customer is None:
@@ -222,8 +238,8 @@ def update_customer(
         and customer.assigned_to_id != current_user.id
     ):
         raise HTTPException(
-            status_code=403,
-            detail="You can only update customers assigned to you."
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only update customers assigned to you.",
         )
     update_data = customer_data.model_dump() #convert model into a plain Python dict
     update_data["email"] = str(customer_data.email).lower()
@@ -270,74 +286,15 @@ def restore_customer(
 
 #delete API
 
-@router.delete("/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
-# def delete_customer(
-#     customer_id: UUID,
-#     db: Session = Depends(get_db)
-# ):
-#     customer = db.query(Customer).filter(
-#         Customer.id == customer_id
-#     ).first()
-
-#     if customer is None:
-#         raise HTTPException(
-#             status_code=status.HTTP_404_NOT_FOUND,
-#             detail="Customer not found"
-#         )
-
-#     db.delete(customer)
-#     db.commit()
-
-#     return None
-#direct customer delete code
-# def delete_customer(
-#     customer_id: UUID,
-#     db: Session = Depends(get_db)
-# ):
-#     customer = db.query(Customer).filter(
-#         Customer.id == customer_id
-#     ).first()
-
-#     if customer is None:
-#         raise HTTPException(
-#             status_code=status.HTTP_403_FORBIDDEN,
-#             detail="Direct customer deletion is not allowed."
-#         )
-
-#     db.delete(customer)
-#     db.commit()
-
-#     return None
-
-
-#soft function for delete
-# @router.delete("/{customer_id}", status_code=status.HTTP_200_OK)
-# def delete_customer(
-#     customer_id: UUID,
-#     db: Session = Depends(get_db),
-#     current_user=Depends(require_customer_update)
-# ):
-#     customer = db.query(Customer).filter(
-#         Customer.id == customer_id,
-#         Customer.is_deleted == False
-#     ).first()
-
-#     if customer is None:
-#         raise HTTPException(
-#             status_code=status.HTTP_404_NOT_FOUND,
-#             detail="Customer not found"
-#         )
-
-#     customer.is_deleted = True
-#     customer.deleted_at = datetime.now(timezone.utc)
-
-#     db.commit()
-
-#     return {
-#         "message": "Customer deleted successfully"
-#     }
-
-
+@router.delete("/{customer_id}", status_code=status.HTTP_403_FORBIDDEN)
+def delete_customer(
+    customer_id: UUID,
+    current_user=Depends(require_customer_view),
+):
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Direct customer deletion is not allowed.",
+    )
 
 @router.patch("/{customer_id}", response_model=CustomerResponse)
 def patch_customer(
@@ -348,7 +305,7 @@ def patch_customer(
 ):
     customer = db.query(Customer).filter(
         Customer.id == customer_id,
-        Customer.is_deleted == False
+        Customer.is_deleted.is_(False)
     ).first()
 
     if customer is None:
@@ -356,14 +313,13 @@ def patch_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Customer not found"
         )
-
     if (
         current_user.role == UserRole.EMPLOYEE
         and customer.assigned_to_id != current_user.id
     ):
         raise HTTPException(
-            status_code=403,
-            detail="You can only update customers assigned to you."
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only update customers assigned to you.",
         )
 
     update_data = customer_data.model_dump(exclude_unset=True)
@@ -388,3 +344,33 @@ def patch_customer(
             status_code=status.HTTP_409_CONFLICT,
             detail="A customer with this email already exists."
         )
+@router.patch("/{customer_id}/soft-delete", response_model=CustomerResponse)
+def soft_delete_customer(
+    customer_id: UUID,
+    current_user=Depends(require_customer_update),
+    db: Session = Depends(get_db)
+):
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted.is_(False)
+    ).first()
+
+    if customer is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found"
+        )
+
+    # EMPLOYEE can soft-delete only assigned customers
+    if current_user.role == UserRole.EMPLOYEE and customer.assigned_to_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only delete customers assigned to you."
+        )
+
+    customer.is_deleted = True
+    customer.deleted_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(customer)
+    return customer
