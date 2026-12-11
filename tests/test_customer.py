@@ -1002,3 +1002,48 @@ def test_customer_search_endpoint(client, db_session):
     assert response.status_code == 200
     assert response.json()["pagination"]["total_records"] == 1
     assert response.json()["data"][0]["first_name"] == "Rahul"
+
+
+def test_admin_can_soft_delete_and_restore_customer(client, db_session):
+    token = get_admin_token(
+        client, db_session, "softdeleteadmin@example.com"
+    )
+    customer = Customer(
+        first_name="Soft",
+        last_name="Delete",
+        email="soft.delete@example.com",
+        phone="9876543210",
+        status="ACTIVE",
+    )
+    db_session.add(customer)
+    db_session.commit()
+    db_session.refresh(customer)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    delete_response = client.patch(
+        f"/api/v1/customers/{customer.id}/soft-delete",
+        headers=headers,
+    )
+
+    assert delete_response.status_code == 200
+    db_session.refresh(customer)
+    assert customer.is_deleted is True
+    assert customer.deleted_at is not None
+    assert client.get(
+        f"/api/v1/customers/{customer.id}",
+        headers=headers,
+    ).status_code == 404
+
+    restore_response = client.patch(
+        f"/api/v1/customers/{customer.id}/restore",
+        headers=headers,
+    )
+
+    assert restore_response.status_code == 200
+    db_session.refresh(customer)
+    assert customer.is_deleted is False
+    assert customer.deleted_at is None
+    assert client.get(
+        f"/api/v1/customers/{customer.id}",
+        headers=headers,
+    ).status_code == 200

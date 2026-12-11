@@ -38,10 +38,13 @@ A RESTful Customer Management API built using FastAPI, Python, PostgreSQL, and S
 | GET | /api/v1/customers/{customer_id} | Get a customer (all roles) |
 | PUT | /api/v1/customers/{customer_id} | Replace a customer (ADMIN, MANAGER, assigned EMPLOYEE) |
 | PATCH | /api/v1/customers/{customer_id} | Partially update a customer (ADMIN, MANAGER, assigned EMPLOYEE) |
+| PATCH | /api/v1/customers/{customer_id}/soft-delete | Soft-delete a customer (ADMIN, MANAGER, assigned EMPLOYEE) |
 | PATCH | /api/v1/customers/{customer_id}/restore | Restore a customer (ADMIN) |
 | DELETE | /api/v1/customers/{customer_id} | Disabled; returns 403 |
 
 Send the login token in the `Authorization: Bearer <token>` header to protected endpoints. Inactive users are checked against the database on every protected request, so disabling an account invalidates its existing token.
+
+To delete a customer without permanently removing the database record, call the `soft-delete` PATCH endpoint. It sets `is_deleted` and `deleted_at`; soft-deleted customers are excluded from normal reads. An administrator can restore the record with the `restore` endpoint. Direct DELETE requests remain forbidden for every role.
 
 ### Get All Customers
 
