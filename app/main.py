@@ -13,7 +13,7 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="Customer Management API",
-    description="Customer Management REST API - Stage 1",
+    description="Customer Management REST API ",
     version="1.0.0"
 )
 app.include_router(customer_router)

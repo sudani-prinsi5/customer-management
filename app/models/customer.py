@@ -8,6 +8,8 @@ from sqlalchemy import (
     DateTime,
     Enum,
     Uuid,
+    ForeignKey,
+    Boolean,
     func
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -96,6 +98,12 @@ class Customer(Base):
         Text,
         nullable=True
     )
+        # Employee assigned to this customer
+    assigned_to_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True
+    )
 
     # Status and source
     status: Mapped[CustomerStatus] = mapped_column(
@@ -115,7 +123,18 @@ class Customer(Base):
         ),
         nullable=True
     )
+    # Soft delete fields
+    is_deleted: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False
+    )
 
+    deleted_at: Mapped[DateTime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
     # Timestamps
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True),
