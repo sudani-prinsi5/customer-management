@@ -97,3 +97,34 @@ class CustomerListResponse(BaseModel):
     pagination: PaginationMeta
 
 
+class CustomerPatch(BaseModel):
+    first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    last_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    email: Optional[EmailStr] = Field(default=None, max_length=255)
+    phone: Optional[str] = Field(default=None, min_length=1, max_length=30)
+
+    company_name: Optional[str] = None
+    job_title: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None
+    address: Optional[str] = None
+
+    status: Optional[CustomerStatus] = None
+    source: Optional[CustomerSource] = None
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        if value is not None:
+            return str(value).strip().lower()
+        return value
+
+    @field_validator("first_name", "last_name", "phone")
+    @classmethod
+    def validate_not_empty(cls, value):
+        if value is not None:
+            value = value.strip()
+            if not value:
+                raise ValueError("Field cannot be empty or whitespace only")
+        return value                                                

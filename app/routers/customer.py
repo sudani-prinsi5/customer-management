@@ -6,11 +6,12 @@ from sqlalchemy import or_
 from typing import Literal
 
 from app.database import get_db
-from app.models.customer import Customer, CustomerSource, CustomerStatus
+from app.models.customer import Customer, CustomerSource, CustomerStatus 
 from app.schemas.customer import (
     CustomerCreate,
     CustomerUpdate,
     CustomerResponse,
+    CustomerPatch,
     CustomerListResponse
 )
 
@@ -310,11 +311,40 @@ def restore_customer(
 
 
 #soft function for delete
-@router.delete("/{customer_id}", status_code=status.HTTP_200_OK)
-def delete_customer(
+# @router.delete("/{customer_id}", status_code=status.HTTP_200_OK)
+# def delete_customer(
+#     customer_id: UUID,
+#     db: Session = Depends(get_db),
+#     current_user=Depends(require_customer_update)
+# ):
+#     customer = db.query(Customer).filter(
+#         Customer.id == customer_id,
+#         Customer.is_deleted == False
+#     ).first()
+
+#     if customer is None:
+#         raise HTTPException(
+#             status_code=status.HTTP_404_NOT_FOUND,
+#             detail="Customer not found"
+#         )
+
+#     customer.is_deleted = True
+#     customer.deleted_at = datetime.now(timezone.utc)
+
+#     db.commit()
+
+#     return {
+#         "message": "Customer deleted successfully"
+#     }
+
+
+
+@router.patch("/{customer_id}", response_model=CustomerResponse)
+def patch_customer(
     customer_id: UUID,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_customer_update)
+    customer_data: CustomerPatch,
+    current_user=Depends(require_customer_update),
+    db: Session = Depends(get_db)
 ):
     customer = db.query(Customer).filter(
         Customer.id == customer_id,
@@ -327,11 +357,34 @@ def delete_customer(
             detail="Customer not found"
         )
 
-    customer.is_deleted = True
-    customer.deleted_at = datetime.now(timezone.utc)
+    if (
+        current_user.role == UserRole.EMPLOYEE
+        and customer.assigned_to_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="You can only update customers assigned to you."
+        )
 
-    db.commit()
+    update_data = customer_data.model_dump(exclude_unset=True)
 
-    return {
-        "message": "Customer deleted successfully"
-    }
+    for key, value in update_data.items():
+        if value is None:
+            raise HTTPException(
+                #status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{key} cannot be null"
+            )
+        setattr(customer, key, value)
+
+    try:
+        db.commit()
+        db.refresh(customer)
+        return customer
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A customer with this email already exists."
+        )
