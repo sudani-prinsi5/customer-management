@@ -2,8 +2,14 @@
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field
+from app.models.user import UserRole
 
 
+class UserRoleUpdate(BaseModel):
+    role: UserRole
+class UserStatusUpdate(BaseModel):
+    is_active: bool
 class UserRegister(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: EmailStr

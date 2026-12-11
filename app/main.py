@@ -9,6 +9,8 @@ from app.database import get_db
 #Connect router with main.py
 from app.routers.customer import router as customer_router
 from app.routers.auth import router as auth_router
+from app.routers.users import router as users_router
+
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
@@ -17,7 +19,9 @@ app = FastAPI(
     version="1.0.0"
 )
 app.include_router(customer_router)
-
+# Auth API
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(users_router)
 # API 1: Check application status
 @app.get("/health")
 def health_check():
@@ -51,5 +55,3 @@ def database_health_check(db: Session = Depends(get_db)):
                 "database": "disconnected"
             }
         )
-# Auth API
-app.include_router(auth_router, prefix="/api/v1")
