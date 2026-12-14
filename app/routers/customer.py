@@ -89,11 +89,11 @@ def create_customer(
 
 # GET - All Customers with pagination, search, filters, and sorting
 
-@router.get(
-    "",
-    response_model=CustomerListResponse,
-    status_code=status.HTTP_200_OK
-)
+# @router.get(
+#     "",
+#     response_model=CustomerListResponse,
+#     status_code=status.HTTP_200_OK
+# )
 @router.get(
     "/search",
     response_model=CustomerListResponse,
@@ -296,54 +296,54 @@ def delete_customer(
         detail="Direct customer deletion is not allowed.",
     )
 
-@router.patch("/{customer_id}", response_model=CustomerResponse)
-def patch_customer(
-    customer_id: UUID,
-    customer_data: CustomerPatch,
-    current_user=Depends(require_customer_update),
-    db: Session = Depends(get_db)
-):
-    customer = db.query(Customer).filter(
-        Customer.id == customer_id,
-        Customer.is_deleted.is_(False)
-    ).first()
+# @router.patch("/{customer_id}", response_model=CustomerResponse)
+# def patch_customer(
+#     customer_id: UUID,
+#     customer_data: CustomerPatch,
+#     current_user=Depends(require_customer_update),
+#     db: Session = Depends(get_db)
+# ):
+#     customer = db.query(Customer).filter(
+#         Customer.id == customer_id,
+#         Customer.is_deleted.is_(False)
+#     ).first()
 
-    if customer is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Customer not found"
-        )
-    if (
-        current_user.role == UserRole.EMPLOYEE
-        and customer.assigned_to_id != current_user.id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only update customers assigned to you.",
-        )
+#     if customer is None:
+#         raise HTTPException(
+#             status_code=status.HTTP_404_NOT_FOUND,
+#             detail="Customer not found"
+#         )
+#     if (
+#         current_user.role == UserRole.EMPLOYEE
+#         and customer.assigned_to_id != current_user.id
+#     ):
+#         raise HTTPException(
+#             status_code=status.HTTP_403_FORBIDDEN,
+#             detail="You can only update customers assigned to you.",
+#         )
 
-    update_data = customer_data.model_dump(exclude_unset=True)
+#     update_data = customer_data.model_dump(exclude_unset=True)
 
-    for key, value in update_data.items():
-        if value is None:
-            raise HTTPException(
-                #status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"{key} cannot be null"
-            )
-        setattr(customer, key, value)
+#     for key, value in update_data.items():
+#         if value is None:
+#             raise HTTPException(
+#                 #status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+#                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+#                 detail=f"{key} cannot be null"
+#             )
+#         setattr(customer, key, value)
 
-    try:
-        db.commit()
-        db.refresh(customer)
-        return customer
+#     try:
+#         db.commit()
+#         db.refresh(customer)
+#         return customer
 
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A customer with this email already exists."
-        )
+#     except IntegrityError:
+#         db.rollback()
+#         raise HTTPException(
+#             status_code=status.HTTP_409_CONFLICT,
+#             detail="A customer with this email already exists."
+#         )
 @router.patch("/{customer_id}/soft-delete", response_model=CustomerResponse)
 def soft_delete_customer(
     customer_id: UUID,

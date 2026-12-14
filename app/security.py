@@ -27,7 +27,7 @@ if security_settings.secret_key is None:
 
 SECRET_KEY = security_settings.secret_key.get_secret_value()
 
-ALGORITHM = "HS256"
+ALGORITHM = "HS256" #signing algorithm for jwt
 ACCESS_TOKEN_EXPIRE_MINUTES = security_settings.access_token_expire_minutes
 
 
@@ -45,7 +45,7 @@ def create_access_token(user_id: UUID, role: str) -> str:
     payload = {
         "sub": str(user_id),
         "role": role,
-        "iat": now,
+        "iat": now, #Issued At
         "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     }
 
