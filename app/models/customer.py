@@ -12,7 +12,7 @@ from sqlalchemy import (
     Boolean,
     func
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column,relationship
 
 from app.database import Base
 
@@ -73,7 +73,11 @@ class Customer(Base):
         String(150),
         nullable=True
     )
-
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("companies.id", ondelete="SET NULL"),
+        nullable=True
+    )
     job_title: Mapped[str | None] = mapped_column(
         String(100),
         nullable=True
@@ -134,6 +138,10 @@ class Customer(Base):
     deleted_at: Mapped[DateTime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True
+    )
+    company = relationship(
+        "Company",
+        back_populates="customers"
     )
     # Timestamps
     created_at: Mapped[DateTime] = mapped_column(

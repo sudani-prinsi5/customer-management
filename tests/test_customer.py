@@ -78,7 +78,7 @@ def test_customer_pagination(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?page=1&limit=2",
+        "/api/v1/customers/search?page=1&limit=2",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -101,7 +101,7 @@ def test_customer_pagination_invalid_page(client, db_session):
     )
 
     response = client.get(
-        "/api/v1/customers?page=0&limit=10",
+        "/api/v1/customers/search?page=0&limit=10",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -115,7 +115,7 @@ def test_customer_pagination_invalid_limit(client, db_session):
     )
 
     response = client.get(
-        "/api/v1/customers?page=1&limit=101",
+        "/api/v1/customers/search?page=1&limit=101",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -129,7 +129,7 @@ def test_customer_empty_search_keyword(client, db_session):
     )
 
     response = client.get(
-        "/api/v1/customers?keyword=%20%20",
+        "/api/v1/customers/search?keyword=%20%20",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -145,7 +145,7 @@ def test_customer_search(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=Amit",
+        "/api/v1/customers/search?keyword=Amit",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -166,7 +166,7 @@ def test_customer_city_filter(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?city=Ahmedabad",
+        "/api/v1/customers/search?city=Ahmedabad",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -189,7 +189,7 @@ def test_customer_sorting_ascending(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?sort_by=first_name&order=asc",
+        "/api/v1/customers/search?sort_by=first_name&order=asc",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -204,7 +204,7 @@ def test_customer_sorting_ascending(client, db_session):
 
     assert names == ["Amit", "Neha", "Rahul"]
 
-def test_customer_patch_partial_update(client, db_session):
+def test_customer_update_with_put(client, db_session):
     token = get_admin_token(
         client, db_session, "patchadmin@example.com"
     )
@@ -222,14 +222,18 @@ def test_customer_patch_partial_update(client, db_session):
     db_session.commit()
     db_session.refresh(customer)
 
-    response = client.patch(
+    response = client.put(
         f"/api/v1/customers/{customer.id}",
         headers={"Authorization": f"Bearer {token}"},
-        json={"first_name": "Rahul"}
+        json={
+            "first_name": "Rahul",
+            "last_name": "Patel",
+            "email": "amit.patch@example.com",
+            "phone": "9876543210",
+            "city": "Ahmedabad",
+            "status": "ACTIVE"
+        }
     )
-
-    # print("PATCH STATUS:", response.status_code)
-    # print("PATCH ERROR:", response.text)
 
     assert response.status_code == 200
     result = response.json()
@@ -239,7 +243,7 @@ def test_customer_patch_partial_update(client, db_session):
     assert result["email"] == "amit.patch@example.com"
     assert result["city"] == "Ahmedabad"
 
-def test_customer_patch_omitted_fields_unchanged(client, db_session):
+def test_customer_put_rejects_omitted_required_fields(client, db_session):
     token = get_admin_token(
         client, db_session, "patchomitadmin@example.com"
     )
@@ -257,22 +261,16 @@ def test_customer_patch_omitted_fields_unchanged(client, db_session):
     db_session.commit()
     db_session.refresh(customer)
 
-    response = client.patch(
+    response = client.put(
         f"/api/v1/customers/{customer.id}",
         headers={"Authorization": f"Bearer {token}"},
         json={"city": "Surat"}
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 422
 
-    result = response.json()
 
-    assert result["city"] == "Surat"
-    assert result["first_name"] == "Priya"
-    assert result["last_name"] == "Shah"
-    assert result["email"] == "priya.omit@example.com"
-    assert result["phone"] == "9876543210"
-def test_customer_patch_explicit_null_rejected(client, db_session):
+def test_customer_put_explicit_null_required_field_rejected(client, db_session):
     token = get_admin_token(
         client, db_session, "patchnulladmin@example.com"
     )
@@ -290,10 +288,17 @@ def test_customer_patch_explicit_null_rejected(client, db_session):
     db_session.commit()
     db_session.refresh(customer)
 
-    response = client.patch(
+    response = client.put(
         f"/api/v1/customers/{customer.id}",
         headers={"Authorization": f"Bearer {token}"},
-        json={"city": None}
+        json={
+            "first_name": None,
+            "last_name": "Patel",
+            "email": "nisha.null@example.com",
+            "phone": "9876543210",
+            "city": "Ahmedabad",
+            "status": "ACTIVE"
+        }
     )
 
     assert response.status_code == 422
@@ -305,7 +310,7 @@ def test_customer_sorting_descending(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?sort_by=first_name&order=desc",
+        "/api/v1/customers/search?sort_by=first_name&order=desc",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -322,7 +327,7 @@ def test_customer_status_filter(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?status=ACTIVE",
+        "/api/v1/customers/search?status=ACTIVE",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -359,7 +364,7 @@ def test_customer_state_filter(client, db_session):
     db_session.commit()
 
     response = client.get(
-        "/api/v1/customers?state=Gujarat",
+        "/api/v1/customers/search?state=Gujarat",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -393,7 +398,7 @@ def test_customer_country_filter(client, db_session):
     db_session.commit()
 
     response = client.get(
-        "/api/v1/customers?country=India",
+        "/api/v1/customers/search?country=India",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -427,7 +432,7 @@ def test_customer_company_filter(client, db_session):
     db_session.commit()
 
     response = client.get(
-        "/api/v1/customers?company=Google",
+        "/api/v1/customers/search?company=Google",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -461,7 +466,7 @@ def test_customer_source_filter(client, db_session):
     db_session.commit()
 
     response = client.get(
-        "/api/v1/customers?source=WEBSITE",
+        "/api/v1/customers/search?source=WEBSITE",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -476,7 +481,7 @@ def test_customer_pagination_limit_one(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?page=1&limit=1",
+        "/api/v1/customers/search?page=1&limit=1",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -496,7 +501,7 @@ def test_customer_pagination_page_beyond_records(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?page=5&limit=2",
+        "/api/v1/customers/search?page=5&limit=2",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -514,7 +519,7 @@ def test_customer_invalid_sort_field(client, db_session):
     )
 
     response = client.get(
-        "/api/v1/customers?sort_by=email",
+        "/api/v1/customers/search?sort_by=email",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -525,7 +530,7 @@ def test_customer_invalid_sort_order(client, db_session):
     )
 
     response = client.get(
-        "/api/v1/customers?order=random",
+        "/api/v1/customers/search?order=random",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -535,7 +540,7 @@ def test_customer_search_by_email(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=amit.test@example.com",
+        "/api/v1/customers/search?keyword=amit.test@example.com",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -547,7 +552,7 @@ def test_customer_search_by_phone(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=9876543211",
+        "/api/v1/customers/search?keyword=9876543211",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -570,7 +575,7 @@ def test_customer_search_by_company(client, db_session):
     db_session.commit()
 
     response = client.get(
-        "/api/v1/customers?keyword=Google",
+        "/api/v1/customers/search?keyword=Google",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -582,7 +587,7 @@ def test_customer_search_no_results(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=UnknownPerson123",
+        "/api/v1/customers/search?keyword=UnknownPerson123",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -594,7 +599,7 @@ def test_customer_search_case_insensitive(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=AMIT",
+        "/api/v1/customers/search?keyword=AMIT",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -606,7 +611,7 @@ def test_customer_search_with_spaces(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=%20Amit%20",
+        "/api/v1/customers/search?keyword=%20Amit%20",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -617,7 +622,7 @@ def test_customer_combined_filters(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?city=Ahmedabad&status=ACTIVE",
+        "/api/v1/customers/search?city=Ahmedabad&status=ACTIVE",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -630,7 +635,7 @@ def test_customer_pagination_max_limit(client, db_session):
     token = get_admin_token(client, db_session, "maxlimitadmin@example.com")
 
     response = client.get(
-        "/api/v1/customers?page=1&limit=100",
+        "/api/v1/customers/search?page=1&limit=100",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -643,7 +648,7 @@ def test_customer_search_by_last_name(client, db_session):
     create_test_customers(db_session)
 
     response = client.get(
-        "/api/v1/customers?keyword=Patel",
+        "/api/v1/customers/search?keyword=Patel",
         headers={"Authorization": f"Bearer {token}"}
     )
 
@@ -743,7 +748,7 @@ def test_all_roles_can_view_customers(client, db_session):
         token = login.json()["access_token"]
 
         response = client.get(
-            "/api/v1/customers/",
+            "/api/v1/customers/search",
             headers={"Authorization": f"Bearer {token}"}
         )
 
@@ -835,10 +840,16 @@ def test_manager_can_update_customer(client, db_session):
     db_session.commit()
     db_session.refresh(customer)
 
-    response = client.patch(
+    response = client.put(
         f"/api/v1/customers/{customer.id}",
         headers={"Authorization": f"Bearer {token}"},
-        json={"first_name": "Updated"}
+        json={
+            "first_name": "Updated",
+            "last_name": "Customer",
+            "email": "manager.customer@example.com",
+            "phone": "9876543210",
+            "status": "ACTIVE"
+        }
     )
 
     assert response.status_code == 200

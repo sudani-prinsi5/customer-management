@@ -15,7 +15,7 @@ from app.schemas.customer import (
     CustomerListResponse
 )
 
-
+from app.utils.audit import create_audit_log
 from uuid import UUID #get id use
 #pagination
 from math import ceil
@@ -40,10 +40,56 @@ def _scope_customers_to_user(query, current_user):
 
 
 # POST - Create Customer
+# @router.post(
+#     "",
+#     response_model=CustomerResponse,
+    
+#     status_code=status.HTTP_201_CREATED
+# )
+# def create_customer(
+#     customer_data: CustomerCreate,
+#     current_user=Depends(require_customer_create),
+#     db: Session = Depends(get_db)
+# ):
+
+#     # Convert validated data into dictionary
+#     customer_dict = customer_data.model_dump()
+
+#     # Normalize email
+#     customer_dict["email"] = str(
+#         customer_data.email
+#     ).lower()
+
+#     # Create customer object
+#     if current_user.role == UserRole.EMPLOYEE:
+#         customer_dict["assigned_to_id"] = current_user.id
+
+#     new_customer = Customer(**customer_dict)
+
+#     try:
+#         # Add customer to database
+#         db.add(new_customer)
+
+#         # Save changes
+#         db.commit()
+
+#         # Get generated database values
+#         db.refresh(new_customer)
+
+#         return new_customer
+
+#     except IntegrityError:
+#         # Undo failed database transaction
+#         db.rollback()
+
+#         raise HTTPException(
+#             status_code=status.HTTP_409_CONFLICT,
+#             detail="A customer with this email already exists."
+#         )
+# POST - Create Customer
 @router.post(
     "",
     response_model=CustomerResponse,
-    
     status_code=status.HTTP_201_CREATED
 )
 def create_customer(
@@ -51,8 +97,6 @@ def create_customer(
     current_user=Depends(require_customer_create),
     db: Session = Depends(get_db)
 ):
-
-    # Convert validated data into dictionary
     customer_dict = customer_data.model_dump()
 
     # Normalize email
@@ -60,33 +104,46 @@ def create_customer(
         customer_data.email
     ).lower()
 
-    # Create customer object
+    # Automatically assign employee
     if current_user.role == UserRole.EMPLOYEE:
         customer_dict["assigned_to_id"] = current_user.id
 
     new_customer = Customer(**customer_dict)
 
     try:
-        # Add customer to database
         db.add(new_customer)
+        db.flush()
 
-        # Save changes
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="CREATE",
+            target_type="CUSTOMER",
+            target_id=str(new_customer.id),
+            after_data={
+                "first_name": new_customer.first_name,
+                "last_name": new_customer.last_name,
+                "email": new_customer.email,
+                "status": (
+                    new_customer.status.value
+                    if hasattr(new_customer.status, "value")
+                    else new_customer.status
+                )
+            }
+        )
+
         db.commit()
-
-        # Get generated database values
         db.refresh(new_customer)
 
         return new_customer
 
     except IntegrityError:
-        # Undo failed database transaction
         db.rollback()
 
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A customer with this email already exists."
         )
-
 # GET - All Customers with pagination, search, filters, and sorting
 
 # @router.get(
@@ -241,6 +298,17 @@ def update_customer(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You can only update customers assigned to you.",
         )
+    before_data = {
+    "first_name": customer.first_name,
+    "last_name": customer.last_name,
+    "email": customer.email,
+    "phone": customer.phone,
+    "status": (
+        customer.status.value
+        if hasattr(customer.status, "value")
+        else customer.status
+    )
+}
     update_data = customer_data.model_dump() #convert model into a plain Python dict
     update_data["email"] = str(customer_data.email).lower()
 
@@ -248,9 +316,32 @@ def update_customer(
         setattr(customer, key, value)
 
     try:
+        after_data = {
+            "first_name": customer.first_name,
+            "last_name": customer.last_name,
+            "email": customer.email,
+            "phone": customer.phone,
+            "status": (
+                customer.status.value
+                if hasattr(customer.status, "value")
+                else customer.status
+            )
+        }
+
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="UPDATE",
+            target_type="CUSTOMER",
+            target_id=str(customer.id),
+            before_data=before_data,
+            after_data=after_data
+        )
+
         db.commit()
         db.refresh(customer)
         return customer
+        
 
     except IntegrityError:
         db.rollback()
@@ -275,9 +366,27 @@ def restore_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Deleted customer not found"
         )
-
+    before_data = {
+        "first_name": customer.first_name,
+        "last_name": customer.last_name,
+        "email": customer.email,
+        "is_deleted": customer.is_deleted
+    }
     customer.is_deleted = False
     customer.deleted_at = None
+
+    create_audit_log(
+        db=db,
+        actor_user_id=current_user.id,
+        action="RESTORE",
+        target_type="CUSTOMER",
+        target_id=str(customer.id),
+        before_data=before_data,
+        after_data={
+            "is_deleted": customer.is_deleted,
+            "deleted_at": customer.deleted_at
+        }
+    )
 
     db.commit()
     db.refresh(customer)
@@ -295,55 +404,6 @@ def delete_customer(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Direct customer deletion is not allowed.",
     )
-
-# @router.patch("/{customer_id}", response_model=CustomerResponse)
-# def patch_customer(
-#     customer_id: UUID,
-#     customer_data: CustomerPatch,
-#     current_user=Depends(require_customer_update),
-#     db: Session = Depends(get_db)
-# ):
-#     customer = db.query(Customer).filter(
-#         Customer.id == customer_id,
-#         Customer.is_deleted.is_(False)
-#     ).first()
-
-#     if customer is None:
-#         raise HTTPException(
-#             status_code=status.HTTP_404_NOT_FOUND,
-#             detail="Customer not found"
-#         )
-#     if (
-#         current_user.role == UserRole.EMPLOYEE
-#         and customer.assigned_to_id != current_user.id
-#     ):
-#         raise HTTPException(
-#             status_code=status.HTTP_403_FORBIDDEN,
-#             detail="You can only update customers assigned to you.",
-#         )
-
-#     update_data = customer_data.model_dump(exclude_unset=True)
-
-#     for key, value in update_data.items():
-#         if value is None:
-#             raise HTTPException(
-#                 #status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-#                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-#                 detail=f"{key} cannot be null"
-#             )
-#         setattr(customer, key, value)
-
-#     try:
-#         db.commit()
-#         db.refresh(customer)
-#         return customer
-
-#     except IntegrityError:
-#         db.rollback()
-#         raise HTTPException(
-#             status_code=status.HTTP_409_CONFLICT,
-#             detail="A customer with this email already exists."
-#         )
 @router.patch("/{customer_id}/soft-delete", response_model=CustomerResponse)
 def soft_delete_customer(
     customer_id: UUID,
@@ -362,15 +422,39 @@ def soft_delete_customer(
         )
 
     # EMPLOYEE can soft-delete only assigned customers
-    if current_user.role == UserRole.EMPLOYEE and customer.assigned_to_id != current_user.id:
+    if (
+        current_user.role == UserRole.EMPLOYEE
+        and customer.assigned_to_id != current_user.id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You can only delete customers assigned to you."
         )
 
+    before_data = {
+        "first_name": customer.first_name,
+        "last_name": customer.last_name,
+        "email": customer.email,
+        "is_deleted": customer.is_deleted
+    }
+
     customer.is_deleted = True
     customer.deleted_at = datetime.now(timezone.utc)
 
+    create_audit_log(
+        db=db,
+        actor_user_id=current_user.id,
+        action="SOFT_DELETE",
+        target_type="CUSTOMER",
+        target_id=str(customer.id),
+        before_data=before_data,
+        after_data={
+            "is_deleted": customer.is_deleted,
+            "deleted_at": customer.deleted_at.isoformat()
+        }
+    )
+
     db.commit()
     db.refresh(customer)
+
     return customer

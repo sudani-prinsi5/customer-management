@@ -452,7 +452,7 @@ def test_employee_customer_access_is_limited_to_assigned_records(client, db_sess
     ).first()
     assert assigned_customer.assigned_to_id == employee.id
 
-    list_response = client.get("/api/v1/customers", headers=headers)
+    list_response = client.get("/api/v1/customers/search", headers=headers)
     assert list_response.status_code == 200
     assert list_response.json()["pagination"]["total_records"] == 1
 
