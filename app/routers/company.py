@@ -1,3 +1,4 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -5,10 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.company import Company
+from app.models.customer import Customer
 from app.models.user import UserRole
 from app.schemas.company import CompanyCreate, CompanyResponse
+from app.schemas.customer import CustomerResponse
 from app.permissions import require_roles
 from app.utils.audit import create_audit_log
+
 
 router = APIRouter(
     prefix="/api/v1/companies",
@@ -35,7 +39,7 @@ def create_company(
     )
 
     db.add(company)
-    db.flush() #It makes the new company ID available before creating its audit record. Both records are then committed together.
+    db.flush()
 
     create_audit_log(
         db=db,
@@ -54,20 +58,63 @@ def create_company(
     db.refresh(company)
 
     return company
+
+
 @router.get(
     "",
     response_model=list[CompanyResponse]
 )
 def get_companies(
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(
-        UserRole.ADMIN,
-        UserRole.MANAGER,
-        UserRole.EMPLOYEE,
-        UserRole.VIEWER
-    ))
+    current_user=Depends(
+        require_roles(
+            UserRole.ADMIN,
+            UserRole.MANAGER,
+            UserRole.EMPLOYEE,
+            UserRole.VIEWER
+        )
+    )
 ):
     return db.query(Company).order_by(Company.name).all()
+
+
+@router.get(
+    "/{company_id}/customers",
+    response_model=list[CustomerResponse]
+)
+def get_company_customers(
+    company_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles(
+            UserRole.ADMIN,
+            UserRole.MANAGER,
+            UserRole.EMPLOYEE,
+            UserRole.VIEWER
+        )
+    )
+):
+    company = db.query(Company).filter(
+        Company.id == company_id
+    ).first()
+
+    if company is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company not found"
+        )
+
+    query = db.query(Customer).filter(
+        Customer.company_id == company_id,
+        Customer.is_deleted.is_(False)
+    )
+
+    if current_user.role == UserRole.EMPLOYEE:
+        query = query.filter(
+            Customer.assigned_to_id == current_user.id
+        )
+
+    return query.order_by(Customer.created_at.desc()).all()
 
 
 @router.get(
@@ -77,12 +124,14 @@ def get_companies(
 def get_company(
     company_id: UUID,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(
-        UserRole.ADMIN,
-        UserRole.MANAGER,
-        UserRole.EMPLOYEE,
-        UserRole.VIEWER
-    ))
+    current_user=Depends(
+        require_roles(
+            UserRole.ADMIN,
+            UserRole.MANAGER,
+            UserRole.EMPLOYEE,
+            UserRole.VIEWER
+        )
+    )
 ):
     company = db.query(Company).filter(
         Company.id == company_id
@@ -95,3 +144,4 @@ def get_company(
         )
 
     return company
+

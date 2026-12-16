@@ -3,7 +3,7 @@ import csv
 import io
 import uuid
 from datetime import datetime, timezone
-
+from app.models.company import Company
 from fastapi import (
     APIRouter,
     UploadFile,
@@ -50,12 +50,24 @@ ALLOWED_HEADERS = {
     "email",
     "phone",
     "company_name",
+    "company_id",
     "job_title",
     "city",
     "state",
     "country",
     "address",
     "status",
+    "source"
+}
+
+OPTIONAL_FIELDS = {
+    "company_name",
+    "company_id",
+    "job_title",
+    "city",
+    "state",
+    "country",
+    "address",
     "source"
 }
 
@@ -157,11 +169,20 @@ async def import_customers_csv(
                     key: value.strip() if value is not None else None
                     for key, value in row.items()
                 }
+                for field in OPTIONAL_FIELDS:
+                    if row_data.get(field) == "":
+                        row_data[field] = None
 
                 customer_data = CustomerCreate.model_validate(
                     row_data
                 )
+                # if customer_data.company_id is not None:
+                #     company = db.query(Company).filter(
+                #         Company.id == customer_data.company_id
+                #     ).first()
 
+                #     if company is None:
+                #         raise ValueError("Company not found.")
                 valid_rows.append({
                     "row_number": row_number,
                     "data": customer_data

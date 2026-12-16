@@ -405,6 +405,36 @@ def test_customer_country_filter(client, db_session):
     assert response.status_code == 200
     assert len(response.json()["data"]) == 1
     assert response.json()["data"][0]["country"] == "India"
+
+
+def test_customer_csv_import_accepts_blank_optional_company_id(client, db_session):
+    token = get_admin_token(
+        client, db_session, "csvimportadmin@example.com"
+    )
+    csv_content = (
+        "first_name,last_name,email,phone,company_name,"
+        "job_title,city,state,country,address,status,source\n"
+        "Rahul,Patel,rahul.csv@example.com,9876543210,ABC Technologies,"
+        "Software Engineer,Ahmedabad,Gujarat,India,,ACTIVE,WEBSITE\n"
+    )
+
+    response = client.post(
+        "/api/v1/customers/import",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("customers.csv", csv_content, "text/csv")}
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "COMPLETED"
+    assert result["success_rows"] == 1
+    assert result["failed_rows"] == 0
+    customer = db_session.query(Customer).filter_by(
+        email="rahul.csv@example.com"
+    ).one()
+    assert customer.company_id is None
+
+
 def test_customer_company_filter(client, db_session):
     token = get_admin_token(
         client, db_session, "companyfilteradmin@example.com"

@@ -2,6 +2,7 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from typing import Optional, Literal
 from uuid import UUID
+from pydantic import BaseModel
 from datetime import datetime
 #from app.models.customer import CustomerStatus, CustomerSource
 CustomerStatus = Literal[
@@ -29,6 +30,7 @@ class CustomerCreate(BaseModel):
     phone: str = Field(min_length=1, max_length=30)
 
     company_name: Optional[str] = None
+    #company_id: Optional[UUID] = None
     job_title: Optional[str] = None
     city: Optional[str] = None
     state: Optional[str] = None
@@ -69,6 +71,7 @@ class CustomerResponse(BaseModel):
     phone: str
 
     company_name: Optional[str] = None
+    company_id: Optional[UUID] = None
     job_title: Optional[str] = None
     city: Optional[str] = None
     state: Optional[str] = None
@@ -97,6 +100,10 @@ class CustomerListResponse(BaseModel):
     pagination: PaginationMeta
 
 
+
+class CustomerReassign(BaseModel):
+    assigned_to_id: UUID
+
 class CustomerPatch(BaseModel):
     first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     last_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
@@ -104,6 +111,7 @@ class CustomerPatch(BaseModel):
     phone: Optional[str] = Field(default=None, min_length=1, max_length=30)
 
     company_name: Optional[str] = None
+    company_id: Optional[UUID] = None
     job_title: Optional[str] = None
     city: Optional[str] = None
     state: Optional[str] = None

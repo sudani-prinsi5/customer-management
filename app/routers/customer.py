@@ -14,8 +14,11 @@ from app.schemas.customer import (
     CustomerPatch,
     CustomerListResponse
 )
-
+from app.schemas.customer import CustomerReassign
+from app.models.user import User, UserRole
+from app.permissions import require_roles
 from app.utils.audit import create_audit_log
+from app.models.company import Company
 from uuid import UUID #get id use
 #pagination
 from math import ceil
@@ -27,6 +30,7 @@ from app.permissions import (
     require_customer_restore,
 )
 from app.models.user import UserRole
+from app.models.company import Company
 router = APIRouter(
     prefix="/api/v1/customers",
     tags=["Customers"]
@@ -103,7 +107,21 @@ def create_customer(
     customer_dict["email"] = str(
         customer_data.email
     ).lower()
+    # Automatically get company_id from company_name
+    if customer_dict.get("company_name"):
+        company = db.query(Company).filter(
+            Company.name.ilike(
+                customer_dict["company_name"].strip()
+            )
+        ).first()
 
+        if company is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Company not found."
+            )
+
+        customer_dict["company_id"] = company.id
     # Automatically assign employee
     if current_user.role == UserRole.EMPLOYEE:
         customer_dict["assigned_to_id"] = current_user.id
@@ -349,7 +367,8 @@ def update_customer(
             status_code=status.HTTP_409_CONFLICT,
             detail="A customer with this email already exists."
         )
-#restore only ADMIN
+# #restore only ADMIN
+# Restore customer - ADMIN only
 @router.patch("/{customer_id}/restore", response_model=CustomerResponse)
 def restore_customer(
     customer_id: UUID,
@@ -358,7 +377,7 @@ def restore_customer(
 ):
     customer = db.query(Customer).filter(
         Customer.id == customer_id,
-        Customer.is_deleted == True
+        Customer.is_deleted.is_(True)
     ).first()
 
     if customer is None:
@@ -366,44 +385,245 @@ def restore_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Deleted customer not found"
         )
+
+    # Store previous data
     before_data = {
         "first_name": customer.first_name,
         "last_name": customer.last_name,
         "email": customer.email,
-        "is_deleted": customer.is_deleted
+        "is_deleted": customer.is_deleted,
+        "deleted_at": (
+            customer.deleted_at.isoformat()
+            if customer.deleted_at else None
+        )
     }
-    customer.is_deleted = False
-    customer.deleted_at = None
 
-    create_audit_log(
-        db=db,
-        actor_user_id=current_user.id,
-        action="RESTORE",
-        target_type="CUSTOMER",
-        target_id=str(customer.id),
-        before_data=before_data,
-        after_data={
-            "is_deleted": customer.is_deleted,
-            "deleted_at": customer.deleted_at
-        }
-    )
+    try:
+        # Restore customer
+        customer.is_deleted = False
+        customer.deleted_at = None
 
-    db.commit()
-    db.refresh(customer)
+        # Store audit log
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="CUSTOMER_RESTORED",
+            target_type="CUSTOMER",
+            target_id=str(customer.id),
+            before_data=before_data,
+            after_data={
+                "is_deleted": customer.is_deleted,
+                "deleted_at": None
+            }
+        )
+
+        db.commit()
+        db.refresh(customer)
+
+    except Exception:
+        db.rollback()
+        raise
 
     return customer
+# @router.patch("/{customer_id}/restore", response_model=CustomerResponse)
+# def restore_customer(
+#     customer_id: UUID,
+#     db: Session = Depends(get_db),
+#     current_user=Depends(require_customer_restore)
+# ):
+#     customer = db.query(Customer).filter(
+#         Customer.id == customer_id,
+#         Customer.is_deleted == True
+#     ).first()
 
+#     if customer is None:
+#         raise HTTPException(
+#             status_code=status.HTTP_404_NOT_FOUND,
+#             detail="Deleted customer not found"
+#         )
+#     before_data = {
+#         "first_name": customer.first_name,
+#         "last_name": customer.last_name,
+#         "email": customer.email,
+#         "is_deleted": customer.is_deleted
+#     }
+#     customer.is_deleted = False
+#     customer.deleted_at = None
+
+#     create_audit_log(
+#         db=db,
+#         actor_user_id=current_user.id,
+#         action="RESTORE",
+#         target_type="CUSTOMER",
+#         target_id=str(customer.id),
+#         before_data=before_data,
+#         after_data={
+#             "is_deleted": customer.is_deleted,
+#             "deleted_at": customer.deleted_at
+#         }
+#     )
+
+#     db.commit()
+#     db.refresh(customer)
+
+#     return customer
+@router.patch("/{customer_id}/assign")
+def reassign_customer(
+    customer_id: UUID,
+    assignment_data: CustomerReassign,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles(UserRole.ADMIN, UserRole.MANAGER)
+    )
+):
+    # Find customer
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted == False
+    ).first()
+
+    if customer is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    # Find active employee
+    employee = db.query(User).filter(
+        User.id == assignment_data.assigned_to_id,
+        User.is_active == True,
+        User.role == UserRole.EMPLOYEE
+    ).first()
+
+    if employee is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Active employee not found"
+        )
+
+    # Store old assignment
+    old_assigned_to_id = customer.assigned_to_id
+
+    # Avoid unnecessary audit records
+    if old_assigned_to_id == employee.id:
+        return {
+            "success": True,
+            "message": "Customer is already assigned to this employee"
+        }
+
+    try:
+        # Update assignment
+        customer.assigned_to_id = employee.id
+
+        # Create audit log
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="CUSTOMER_REASSIGNED",
+            target_type="Customer",
+            target_id=str(customer.id),
+            before_data={
+                "assigned_to_id": (
+                    str(old_assigned_to_id)
+                    if old_assigned_to_id else None
+                )
+            },
+            after_data={
+                "assigned_to_id": str(employee.id)
+            }
+        )
+
+        db.commit()
+        db.refresh(customer)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "success": True,
+        "message": "Customer reassigned successfully",
+        "data": {
+            "customer_id": str(customer.id),
+            "previous_assigned_to_id": (
+                str(old_assigned_to_id)
+                if old_assigned_to_id else None
+            ),
+            "assigned_to_id": str(customer.assigned_to_id)
+        }
+    }
 #delete API
 
-@router.delete("/{customer_id}", status_code=status.HTTP_403_FORBIDDEN)
+# @router.delete("/{customer_id}", status_code=status.HTTP_403_FORBIDDEN)
+# def delete_customer(
+#     customer_id: UUID,
+#     current_user=Depends(require_customer_view),
+# ):
+#     raise HTTPException(
+#         status_code=status.HTTP_403_FORBIDDEN,
+#         detail="Direct customer deletion is not allowed.",
+#     )
+@router.delete("/{customer_id}", status_code=status.HTTP_200_OK)
 def delete_customer(
     customer_id: UUID,
-    current_user=Depends(require_customer_view),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_customer_update)
 ):
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Direct customer deletion is not allowed.",
-    )
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted.is_(False)
+    ).first()
+
+    if customer is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found"
+        )
+
+    if (
+        current_user.role == UserRole.EMPLOYEE
+        and customer.assigned_to_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only delete customers assigned to you."
+        )
+
+    before_data = {
+        "first_name": customer.first_name,
+        "last_name": customer.last_name,
+        "email": customer.email,
+        "is_deleted": customer.is_deleted,
+        "deleted_at": None
+    }
+
+    try:
+        customer.is_deleted = True
+        customer.deleted_at = datetime.now(timezone.utc)
+
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="CUSTOMER_SOFT_DELETED",
+            target_type="CUSTOMER",
+            target_id=str(customer.id),
+            before_data=before_data,
+            after_data={
+                "is_deleted": True,
+                "deleted_at": customer.deleted_at.isoformat()
+            }
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "success": True,
+        "message": "Customer soft-deleted successfully"
+    }
 @router.patch("/{customer_id}/soft-delete", response_model=CustomerResponse)
 def soft_delete_customer(
     customer_id: UUID,
@@ -456,5 +676,90 @@ def soft_delete_customer(
 
     db.commit()
     db.refresh(customer)
+
+    return customer
+
+@router.patch("/{customer_id}", response_model=CustomerResponse)
+def update_customer_partial(
+    customer_id: UUID,
+    customer_data: CustomerPatch,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_customer_update)
+):
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.is_deleted.is_(False)
+    ).first()
+
+    if customer is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    if (
+        current_user.role == UserRole.EMPLOYEE
+        and customer.assigned_to_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="You can only update assigned customers."
+        )
+
+    update_data = customer_data.model_dump(exclude_unset=True)
+
+    if not update_data:
+        raise HTTPException(
+            status_code=400,
+            detail="No fields provided for update"
+        )
+
+    # Check company exists if company_id is provided
+    if update_data.get("company_id") is not None:
+        company = db.query(Company).filter(
+            Company.id == update_data["company_id"]
+        ).first()
+
+        if company is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Company not found"
+            )
+
+    before_data = {
+        field: str(getattr(customer, field))
+        if getattr(customer, field) is not None else None
+        for field in update_data
+    }
+
+    try:
+        for field, value in update_data.items():
+            if isinstance(value, str):
+                value = value.strip()
+
+            setattr(customer, field, value)
+
+        after_data = {
+            field: str(getattr(customer, field))
+            if getattr(customer, field) is not None else None
+            for field in update_data
+        }
+
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="CUSTOMER_PARTIALLY_UPDATED",
+            target_type="CUSTOMER",
+            target_id=str(customer.id),
+            before_data=before_data,
+            after_data=after_data
+        )
+
+        db.commit()
+        db.refresh(customer)
+
+    except Exception:
+        db.rollback()
+        raise
 
     return customer

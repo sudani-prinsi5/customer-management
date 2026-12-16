@@ -13,12 +13,14 @@ from app.routers.customer_note import router as customer_note_router
 from app.routers.customer_activity import router as customer_activity_router
 from app.routers.audit_log import router as audit_log_router
 from app.routers.customer_import import router as customer_import_router
+from app.routers.customer_export import router as customer_export_router
 
 app = FastAPI(
     title="Customer Management API",
     description="Customer Management REST API ",
     version="1.0.0"
 )
+app.include_router(customer_export_router)
 app.include_router(customer_router)
 # Auth API
 app.include_router(auth_router, prefix="/api/v1")
@@ -28,6 +30,7 @@ app.include_router(customer_note_router)
 app.include_router(customer_activity_router)
 app.include_router(audit_log_router)
 app.include_router(customer_import_router)
+
 # API 1: Check application status
 @app.get("/health")
 def health_check():
