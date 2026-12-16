@@ -1,5 +1,5 @@
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, logger
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -14,12 +14,41 @@ from app.routers.customer_activity import router as customer_activity_router
 from app.routers.audit_log import router as audit_log_router
 from app.routers.customer_import import router as customer_import_router
 from app.routers.customer_export import router as customer_export_router
-
+import logging
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from app.middleware import RequestCorrelationMiddleware
+from app.exception_handlers import (
+    http_exception_handler,
+    general_exception_handler
+)
+from fastapi.middleware.cors import CORSMiddleware
+from app.logging_config import configure_logging
+configure_logging()
+logger = logging.getLogger(__name__)
 app = FastAPI(
     title="Customer Management API",
     description="Customer Management REST API ",
     version="1.0.0"
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
+app.add_exception_handler(
+    StarletteHTTPException,
+    http_exception_handler
+)
+
+app.add_exception_handler(
+    Exception,
+    general_exception_handler
+)
+app.add_middleware(RequestCorrelationMiddleware)
 app.include_router(customer_export_router)
 app.include_router(customer_router)
 # Auth API
@@ -54,13 +83,9 @@ def database_health_check(db: Session = Depends(get_db)):
             "database": "connected"
         }
 
-    except SQLAlchemyError as e:
-        print("DATABASE ERROR:", repr(e))
-
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "status": "error",
-                "database": "disconnected"
-            }
-        )
+    except SQLAlchemyError:
+        logger.error("Database health check failed")
+    raise HTTPException(
+        status_code=503,
+        detail={"status": "error", "database": "disconnected"}
+    )

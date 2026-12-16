@@ -13,7 +13,7 @@ from sqlalchemy import (
     func
 )
 from sqlalchemy.orm import Mapped, mapped_column,relationship
-
+from sqlalchemy import Index
 from app.database import Base
 
 
@@ -155,4 +155,14 @@ class Customer(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False
+    )
+    __table_args__ = (
+        Index("ix_customers_status", "status"),
+        Index("ix_customers_city", "city"),
+        Index("ix_customers_state", "state"),
+        Index("ix_customers_country", "country"),
+        Index("ix_customers_source", "source"),
+        Index("ix_customers_company_id", "company_id"),
+        Index("ix_customers_assigned_to_id", "assigned_to_id"),
+        Index("ix_customers_is_deleted_status", "is_deleted", "status"),
     )

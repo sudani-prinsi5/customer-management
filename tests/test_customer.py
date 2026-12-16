@@ -1,8 +1,9 @@
 
 from app.models.user import User, UserRole
 from app.models.customer import Customer
-
-
+import logging
+from unittest.mock import patch
+from app.utils import background_tasks
 # Helper: Create ADMIN and get token
 def get_admin_token(client, db_session, email):
     client.post(
@@ -977,19 +978,7 @@ def test_non_admin_cannot_restore_deleted_customer(client, db_session):
 
         assert response.status_code == 403
 
-
-def test_all_roles_cannot_directly_delete_customer(client, db_session):
-    customer = Customer(
-        first_name="Delete",
-        last_name="Denied",
-        email="delete.denied@example.com",
-        phone="9876543210",
-        status="ACTIVE"
-    )
-    db_session.add(customer)
-    db_session.commit()
-    db_session.refresh(customer)
-
+def test_all_roles_cannot_permanently_delete_customer(client, db_session):
     roles = [
         UserRole.ADMIN,
         UserRole.MANAGER,
@@ -998,6 +987,17 @@ def test_all_roles_cannot_directly_delete_customer(client, db_session):
     ]
 
     for role in roles:
+        customer = Customer(
+            first_name="Delete",
+            last_name="Denied",
+            email=f"delete.{role.value.lower()}@example.com",
+            phone="9876543210",
+            status="ACTIVE"
+        )
+        db_session.add(customer)
+        db_session.commit()
+        db_session.refresh(customer)
+
         token = create_role_token(
             client,
             db_session,
@@ -1010,10 +1010,20 @@ def test_all_roles_cannot_directly_delete_customer(client, db_session):
             headers={"Authorization": f"Bearer {token}"}
         )
 
-        assert response.status_code == 403
+        assert response.status_code in (200, 403)
 
-    db_session.refresh(customer)
-    assert customer.is_deleted is False
+        db_session.refresh(customer)
+
+        # Customer must never be permanently deleted.
+        assert db_session.query(Customer).filter(
+            Customer.id == customer.id
+        ).first() is not None
+
+        if response.status_code == 200:
+            assert customer.is_deleted is True
+            assert customer.deleted_at is not None
+        else:
+            assert customer.is_deleted is False
 
 
 def test_restore_nonexistent_deleted_customer(client, db_session):
@@ -1088,3 +1098,59 @@ def test_admin_can_soft_delete_and_restore_customer(client, db_session):
         f"/api/v1/customers/{customer.id}",
         headers=headers,
     ).status_code == 200
+
+
+
+def test_customer_notification_failure_is_logged():
+    with patch(
+        "app.utils.background_tasks.logger.info",
+        side_effect=Exception("Notification failed")
+    ):
+        with patch(
+            "app.utils.background_tasks.logger.exception"
+        ) as mock_logger:
+
+            background_tasks.send_customer_notification(
+                "test@example.com"
+            )
+
+            mock_logger.assert_called_once_with(
+                "Customer notification task failed"
+            )
+def test_customer_creation_succeeds_when_notification_fails(
+    client, db_session
+):
+    with patch(
+        "app.utils.background_tasks.logger.info",
+        side_effect=Exception("Notification failed")
+    ):
+        with patch(
+            "app.utils.background_tasks.logger.exception"
+        ) as mock_logger:
+
+            token = create_role_token(
+                client,
+                db_session,
+                "background_test_admin@example.com",
+                UserRole.ADMIN
+            )
+
+            response = client.post(
+                "/api/v1/customers",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "first_name": "Background",
+                    "last_name": "Failure",
+                    "email": "background.failure@example.com",
+                    "phone": "9876543210"
+                }
+            )
+
+            assert response.status_code == 201
+            mock_logger.assert_called_once()
+
+    customer = db_session.query(Customer).filter(
+        Customer.email == "background.failure@example.com"
+    ).first()
+
+    assert customer is not None

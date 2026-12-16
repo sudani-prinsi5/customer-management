@@ -22,6 +22,8 @@ from app.models.company import Company
 from uuid import UUID #get id use
 #pagination
 from math import ceil
+from fastapi import BackgroundTasks
+from app.utils.background_tasks import send_customer_notification
 #matirx
 from app.permissions import (
     require_customer_view,
@@ -98,6 +100,7 @@ def _scope_customers_to_user(query, current_user):
 )
 def create_customer(
     customer_data: CustomerCreate,
+    background_tasks: BackgroundTasks,
     current_user=Depends(require_customer_create),
     db: Session = Depends(get_db)
 ):
@@ -151,6 +154,10 @@ def create_customer(
         )
 
         db.commit()
+        background_tasks.add_task(
+            send_customer_notification,
+            new_customer.email
+        )
         db.refresh(new_customer)
 
         return new_customer
@@ -162,6 +169,9 @@ def create_customer(
             status_code=status.HTTP_409_CONFLICT,
             detail="A customer with this email already exists."
         )
+    except Exception:
+        db.rollback()
+        raise
 # GET - All Customers with pagination, search, filters, and sorting
 
 # @router.get(
@@ -367,6 +377,9 @@ def update_customer(
             status_code=status.HTTP_409_CONFLICT,
             detail="A customer with this email already exists."
         )
+    except Exception:
+        db.rollback()
+        raise
 # #restore only ADMIN
 # Restore customer - ADMIN only
 @router.patch("/{customer_id}/restore", response_model=CustomerResponse)
@@ -658,24 +671,29 @@ def soft_delete_customer(
         "is_deleted": customer.is_deleted
     }
 
-    customer.is_deleted = True
-    customer.deleted_at = datetime.now(timezone.utc)
+    try:
+        customer.is_deleted = True
+        customer.deleted_at = datetime.now(timezone.utc)
 
-    create_audit_log(
-        db=db,
-        actor_user_id=current_user.id,
-        action="SOFT_DELETE",
-        target_type="CUSTOMER",
-        target_id=str(customer.id),
-        before_data=before_data,
-        after_data={
-            "is_deleted": customer.is_deleted,
-            "deleted_at": customer.deleted_at.isoformat()
-        }
-    )
+        create_audit_log(
+            db=db,
+            actor_user_id=current_user.id,
+            action="SOFT_DELETE",
+            target_type="CUSTOMER",
+            target_id=str(customer.id),
+            before_data=before_data,
+            after_data={
+                "is_deleted": customer.is_deleted,
+                "deleted_at": customer.deleted_at.isoformat()
+            }
+        )
 
-    db.commit()
-    db.refresh(customer)
+        db.commit()
+        db.refresh(customer)
+
+    except Exception:
+        db.rollback()
+        raise
 
     return customer
 

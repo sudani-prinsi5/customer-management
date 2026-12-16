@@ -782,9 +782,9 @@ def test_cannot_remove_last_active_admin(client, db_session):
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Cannot remove the last active administrator."
-    )
+    assert response.json()["error"] == (
+    "Cannot remove the last active administrator."
+)
 
 
 def test_cannot_deactivate_last_active_admin(client, db_session):
@@ -803,9 +803,9 @@ def test_cannot_deactivate_last_active_admin(client, db_session):
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Cannot deactivate the last active administrator."
-    )
+    assert response.json()["error"] == (
+    "Cannot deactivate the last active administrator."
+)
 
 def test_admin_can_get_user_by_id(client, db_session):
     token = _create_admin_token_for_user_tests(
